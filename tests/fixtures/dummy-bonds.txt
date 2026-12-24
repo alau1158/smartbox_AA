@@ -1,0 +1,14 @@
+[Adapter]
+LastConnDev = 02:00:00:00:00:02
+[02:00:00:00:00:03]
+Name = Excluded
+LinkKey = f-test
+SdpDiManufacturer = 76
+[02:00:00:00:00:02]
+Name = Phone B
+LinkKey = f-test
+SdpDiManufacturer = 29
+[02:00:00:00:00:01]
+Name = Phone A
+LinkKey = f-test
+SdpDiManufacturer = 117

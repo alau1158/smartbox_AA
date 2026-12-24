@@ -1,0 +1,20 @@
+# Device backups, raw logs and local credentials must stay private.
+*.log
+*.log.*
+*.ini
+*.good
+*.wifi
+*.bak
+*.bin
+*.img
+*.zip
+*.tar*
+*.pem
+*.key
+.env*
+bt_config.conf
+bluetooth/
+backups/
+logs/
+UDISK/
+__pycache__/

@@ -1,0 +1,5 @@
+[General]
+devicename=TestAdapter
+LastCPDevAddr=020000000003
+LastType=2
+LastAADevAddr=020000000002

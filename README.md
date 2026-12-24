@@ -1,0 +1,59 @@
+# smartBox Android Auto switcher
+
+Experimental phone switching for the **HW601** wireless adapter with application
+firmware **2026081801**. The stock firmware still chooses the startup phone.
+Once Android Auto is running, tap the adapter in Bluetooth settings on another
+previously paired Android phone. Leave Wi-Fi and Bluetooth on both phones enabled.
+
+Test only while parked. Wait about 10 seconds after Android Auto appears before
+trying a switch. A brief USB disconnection is expected. If the tap fails, try the
+phone buttons at `http://192.168.5.1/` from a phone on the adapter's Wi-Fi.
+
+## How it works
+
+- The `gocsdk2` shell wrapper starts the original Bluetooth program and
+  `switcher.sh`. The daemon follows the stock app's circular log and reopens
+  Bluetooth when the firmware turns it off during Android Auto.
+- Requests must come from a different bonded phone. The switcher excludes
+  Apple manufacturer ID 76 and the saved CarPlay address. A phone may reconnect
+  automatically and look like a tap. Reopening Bluetooth can make the adapter
+  discoverable.
+- After a three-second grace period, the switcher checks the firmware's target,
+  the active phone's TCP socket and the Android USB accessory. If they match,
+  it releases the accessory to let the stock proxy start a new session.
+- v4 falls back to a stack restart if USB stays unbound for three seconds or
+  the new session hasn't connected after 15 seconds. A restart can take longer.
+  The web buttons use the restart path directly.
+- The restart path stops the stack before updating phone preferences. It retries
+  a wrong phone once and requests the previous phone after a 120-second timeout.
+  The switcher requires both phone TCP and car USB before confirming a session.
+
+## Files and recovery
+
+This repository contains custom scripts only. It requires the original firmware,
+its startup behavior and the existing `/mnt/UDISK` layout. Other builds may use
+different USB IDs, paths or log formats. Back up the existing files privately
+and confirm you can recover via ADB before making changes.
+
+| File | Adapter location |
+| --- | --- |
+| `gocsdk2` (executable wrapper) | `/mnt/UDISK/bin/gocsdk2` |
+| `switcher.sh` (executable) | `/mnt/UDISK/switcher.sh` |
+| `switcher.conf` | `/mnt/UDISK/switcher.conf` |
+
+Keep `/mnt/app/bin/gocsdk2` intact. Set `session_switch=0` to use the restart
+method for all switches. To disable the modification, rename the **UDISK
+wrapper** to `gocsdk2.disabled` and power-cycle. Restore just the three custom
+files to roll back a release. Keep current pairing records.
+
+`/mnt/UDISK/logs/switcher.log` records requests, fallbacks and confirmations.
+Logs and adapter backups can contain private identifiers and credentials.
+Keep them out of Git and public issues.
+
+## Offline tests
+
+Run `python3 tests/replay.py` on Linux with Python 3.9+ and a POSIX shell that
+supports `local` (e.g. dash or BusyBox ash). The runner reconstructs event
+streams from selected firmware messages with dummy addresses and simulated
+device operations. Run the Python entry point only; the shell fragments expect
+a disposable directory. An in-car test is needed to measure display timing.

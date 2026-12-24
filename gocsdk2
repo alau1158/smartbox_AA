@@ -1,0 +1,9 @@
+#!/bin/sh
+# smartBox wrapper: CPAAProxyEx prefers /mnt/UDISK/bin/gocsdk2 over the
+# read-only /mnt/app/bin/gocsdk2. Launch the real Bluetooth app exactly
+# as the stock command would, plus the phone-switcher daemon.
+mkdir -p /mnt/UDISK/logs /tmp/logs
+echo "wrapper: starting real gocsdk2 + switcher" >> /mnt/UDISK/logs/switcher.log
+/mnt/app/bin/gocsdk2 > /tmp/logs/bt.log 2>&1 &
+/mnt/UDISK/switcher.sh >> /mnt/UDISK/logs/switcher.log 2>&1 &
+exit 0

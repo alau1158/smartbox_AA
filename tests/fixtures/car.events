@@ -1,0 +1,72 @@
+190 getLastConnDevAddr type:2 addr:020000000002
+191 write cmd:AT#AU020000000002
+193 read goc_serial line:IB020000000001 len:14
+196 Bluetooth connected:Phone 02:00:00:00:00:01
+199 read goc_serial line:SV210020000000001 len:17
+202 updateConnectionDevAddr type:2 addr:02:00:00:00:00:01
+203 start wireless auto session
+214 Received WifiStartResponse successed
+217 Auto tcp server accept phone client:14
+220 switch usb to android mode
+222 read goc_serial line:SV210020000000001 len:17
+225 updateConnectionDevAddr type:2 addr:02:00:00:00:00:01
+227 switch usb to aoa mode
+235 write cmd:AT#P0
+242 read goc_serial line:IS0 len:3
+243 auto usb connected
+251 resetAutoConnection
+252 resetAutoConnection
+257 stop auto session
+260 write cmd:AT#P1
+263 switch usb to android mode
+271 resetAutoConnection
+272 resetAutoConnection
+277 stop auto session
+279 write cmd:AT#P1
+282 switch usb to android mode
+283 switch usb to android mode
+284 getLastConnDevAddr type:2 addr:020000000001
+285 write cmd:AT#AU020000000001
+291 read goc_serial line:IS1 len:3
+293 read goc_serial line:IB020000000001 len:14
+296 Bluetooth connected:Phone 02:00:00:00:00:01
+299 read goc_serial line:SV210020000000001 len:17
+302 updateConnectionDevAddr type:2 addr:02:00:00:00:00:01
+303 start wireless auto session
+314 Received WifiStartResponse successed
+317 Auto tcp server accept phone client:14
+320 switch usb to android mode
+322 read goc_serial line:SV210020000000001 len:17
+325 updateConnectionDevAddr type:2 addr:02:00:00:00:00:01
+327 switch usb to aoa mode
+335 write cmd:AT#P0
+342 read goc_serial line:IS0 len:3
+343 auto usb connected
+349 resetAutoConnection
+350 resetAutoConnection
+355 stop auto session
+358 write cmd:AT#P1
+361 switch usb to android mode
+369 resetAutoConnection
+370 resetAutoConnection
+375 stop auto session
+377 write cmd:AT#P1
+380 switch usb to android mode
+381 switch usb to android mode
+382 getLastConnDevAddr type:2 addr:020000000001
+383 write cmd:AT#AU020000000001
+389 read goc_serial line:IS1 len:3
+394 read goc_serial line:SV210020000000002 len:17
+396 read goc_serial line:IB020000000002 len:14
+399 Bluetooth connected:Phone 02:00:00:00:00:02
+403 updateConnectionDevAddr type:2 addr:02:00:00:00:00:02
+404 start wireless auto session
+415 Received WifiStartResponse successed
+418 Auto tcp server accept phone client:14
+421 switch usb to android mode
+423 read goc_serial line:SV210020000000002 len:17
+426 updateConnectionDevAddr type:2 addr:02:00:00:00:00:02
+428 switch usb to aoa mode
+436 write cmd:AT#P0
+443 read goc_serial line:IS0 len:3
+444 auto usb connected
