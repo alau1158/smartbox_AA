@@ -1,0 +1,34 @@
+1 read goc_serial line:SV210020000000002 len:17
+2 updateConnectionDevAddr type:2 addr:02:00:00:00:00:02
+3 start wireless auto session
+4 Received WifiStartResponse successed
+5 Auto tcp server accept phone client:15
+6 switch usb to android mode
+7 read goc_serial line:SV210020000000002 len:17
+8 updateConnectionDevAddr type:2 addr:02:00:00:00:00:02
+9 switch usb to aoa mode
+10 write cmd:AT#P0
+11 auto usb connected
+12 read goc_serial line:IS0 len:3
+13 read goc_serial line:IS1 len:3
+14 read goc_serial line:SV210020000000001 len:17
+15 updateConnectionDevAddr type:2 addr:02:00:00:00:00:01
+16 resetAutoConnection
+17 resetAutoConnection
+18 stop auto session
+19 write cmd:AT#P1
+20 switch usb to android mode
+21 switch usb to android mode
+22 write cmd:AT#AU020000000001
+23 read goc_serial line:SV210020000000001 len:17
+24 updateConnectionDevAddr type:2 addr:02:00:00:00:00:01
+25 start wireless auto session
+26 Received WifiStartResponse successed
+27 Auto tcp server accept phone client:19
+28 switch usb to android mode
+29 read goc_serial line:SV210020000000001 len:17
+30 updateConnectionDevAddr type:2 addr:02:00:00:00:00:01
+31 switch usb to aoa mode
+32 write cmd:AT#P0
+33 read goc_serial line:IS0 len:3
+34 auto usb connected

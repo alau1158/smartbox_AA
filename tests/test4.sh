@@ -88,7 +88,9 @@ step 178
 begin
 release
 step 46
-grep -q 'USB still unbound' "$LOG" && grep -q stop commands || fail stuck
+[ "$fast" = 1 ] && ! bound && ! grep -q stop commands || fail early-watchdog
+step 58
+grep -q 'no confirmed AA' "$LOG" && grep -q stop commands || fail stuck
 begin
 release
 bind_usb

@@ -1,5 +1,5 @@
 #!/bin/sh
-# smartBox HW601 / 2026081801, v4. Started by the gocsdk2 wrapper.
+# smartBox HW601 / 2026081801, v4.1. Started by the gocsdk2 wrapper.
 # Leave startup to CPAAProxyEx. It powers BT down after establishing AA.
 UD=/mnt/UDISK
 LOG=$UD/logs/switcher.log
@@ -110,7 +110,7 @@ send_bt() {
 clear_session() {
     active= addr= starting= tcp= usb=0 power=unknown off_order=0
     tries=0 next_try=0 ready=0 pending= early= last_acl=
-    wifi_ok=0 client_fd=
+    wifi_ok=0 client_fd= usb_mode= unbound_at=
     if [ "$1" != timeout ]; then late= late_tcp=0 late_until=0; fi
 }
 stop_stack() {
@@ -201,10 +201,49 @@ try_session() {
     clear_session
     fast=1
     released=$t
+    rebound= phone_seen=
     page_at=$((t + 2))
     deadline=$((t + 15))
     log "released AA accessory for $expected; waiting for stock reconnect"
     return 0
+}
+# In direct mode the firmware can leave USB unbound until a phone connects.
+# Only reattach the exact configuration it selected AFTER accepting new TCP.
+usb_ready() {
+    local conf fn current link
+    conf=$GADGET/configs/c.1
+    case "$usb_mode" in
+        android) fn=ffs.adb; [ "$(cat "$GADGET/idProduct")" = 0x4ee1 ] || return 1 ;;
+        aoa) fn=accessory.usb0; [ "$(cat "$GADGET/idProduct")" = 0x2d00 ] || return 1 ;;
+        *) return 1 ;;
+    esac
+    [ -r "$CONTROLLER/state" ] && [ "$(cat "$GADGET/idVendor")" = 0x18d1 ] &&
+        [ "$(readlink "$conf/$fn")" = "../../../../usb_gadget/g1/functions/$fn" ] || return 1
+    for link in "$conf"/*; do
+        if [ -L "$link" ] && [ "$link" != "$conf/$fn" ]; then return 1; fi
+    done
+    for link in "$GADGET"/configs/*; do [ "$link" = "$conf" ] || return 1; done
+    current=$(cat "$GADGET/UDC") && [ -z "$current" ]
+}
+recover_usb() {
+    [ -z "$rebound" ] && [ -n "$usb_mode" ] || return 0
+    if [ "$addr" != "$expected" ] || ! usb_ready; then
+        unbound_at=
+        return 0
+    fi
+    # Wait for two observations and give the stock USB scripts 3 seconds.
+    if [ -z "$unbound_at" ]; then unbound_at=$t; return 0; fi
+    [ "$t" -gt "$unbound_at" ] && [ "$t" -ge "$((mode_at + 3))" ] &&
+        [ "$SESSION" = 1 ] && [ "$ENABLE" = 1 ] &&
+        [ "$(ini_val LastType)" = 2 ] && listed "$expected" "$RUN/phones" &&
+        live_phone && usb_ready || return 0
+    rebound=1
+    if echo 10030000.dwc3 > "$GADGET/UDC" &&
+       [ "$(cat "$GADGET/UDC")" = 10030000.dwc3 ]; then
+        log "USB rebind verified: $usb_mode for $expected"
+    else
+        log "USB rebind failed: $usb_mode for $expected"
+    fi
 }
 fallback() {
     log "session switch fallback: $1; restarting for $expected"
@@ -272,7 +311,7 @@ event() {
             if [ -n "$late" ] && [ "$late_tcp" = 0 ]; then clear_session timeout
             else clear_session; fi ;;
         address) addr=$2; late= ;;
-        start) starting=$addr; tcp=; wifi_ok=0; late=; client_fd= ;;
+        start) starting=$addr; tcp=; wifi_ok=0; late=; client_fd=; usb_mode= unbound_at= ;;
         wifi_ok) wifi_ok=1 ;;
         usb_timeout)
             late=
@@ -282,8 +321,12 @@ event() {
             fi ;;
         tcp)
             tcp=$starting; starting=; client_fd=$2
-            if [ "$fast" = 1 ]; then usb=0; fi
+            if [ "$fast" = 1 ]; then usb=0 usb_mode= unbound_at=; fi
             if [ -z "$tcp" ] && [ -n "$late" ]; then late_tcp=1; fi ;;
+        usb_mode)
+            if [ "$fast" = 1 ] && [ -n "$client_fd" ]; then
+                usb_mode=$2 mode_at=$t unbound_at=
+            fi ;;
         page)
             if [ "$fast" = 1 ]; then
                 log "stock reconnect target $2, requested $expected"
@@ -338,13 +381,20 @@ tick() {
     fi
     if [ -n "$expected" ]; then
         if [ "$fast" = 1 ]; then
-            if [ "$t" -ge "$((released + 3))" ] && [ -z "$(cat "$GADGET/UDC")" ]; then
-                fallback "USB still unbound"
-            elif [ "$t" -ge "$deadline" ]; then
-                fallback "no confirmed AA after $((t - released))s"
+            # Keep the 15s deadline without TCP. A late target gets 7s for
+            # USB, once per handoff, even if the firmware resets again.
+            if [ "$tcp" = "$expected" ] && [ -z "$phone_seen" ] && [ "$t" -le "$deadline" ]; then
+                phone_seen=1
+                [ "$deadline" -ge "$((t + 7))" ] || deadline=$((t + 7))
+                log "target TCP accepted after $((t - released))s; waiting for USB until $deadline"
+            fi
+            if [ "$t" -ge "$deadline" ]; then
+                fallback "no confirmed AA after $((t - released))s, tcp=${tcp:-none} mode=${usb_mode:-none} rebind=${rebound:-0}"
+            elif [ "$tcp" = "$expected" ]; then
+                recover_usb
             elif [ "$t" -ge "$page_at" ] && [ "$power" != off ] && [ -z "$tcp$starting" ]; then
                 send_bt "AU$expected" && log "session reconnect requested for $expected"
-                page_at=$((deadline + 1))
+                page_at=$((released + 23))
             fi
             return
         fi
@@ -436,6 +486,8 @@ consume() {
     /updateConnectionDevAddr type:2 addr:/ {sub(/^.*addr:/,""); print "address",norm($0)}
     /start wireless auto session/ {print "start"}
     /Auto tcp server accept phone client:[0-9]+\r?$/ {sub(/^.*client:/,""); print "tcp",norm($0)}
+    /switch usb to android mode/ {print "usb_mode android"}
+    /switch usb to aoa mode/ {print "usb_mode aoa"}
     /write cmd:AT#AU/ {sub(/^.*AT#AU/,""); print "page",norm(substr($0,1,12))}
     /auto usb connected/ {print "usb"}
     /write cmd:AT#P0/ {print "disable"}
@@ -481,7 +533,7 @@ main() {
     prime
     save_ini || [ -s "$GOOD" ] || exit 1
     candidates
-    log "switcher v4 pid=$$ writer=$info offset=$bytes guard=$GUARD cooldown=$COOL session=$SESSION"
+    log "switcher v4.1 pid=$$ writer=$info offset=$bytes guard=$GUARD cooldown=$COOL session=$SESSION"
     refresh=0
     while :; do
         sleep 1
