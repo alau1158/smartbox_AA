@@ -1,4 +1,4 @@
-# smartBox Android Auto switcher v4.2
+# smartBox Android Auto switcher v4.3
 
 Experimental phone switching for the **HW601** wireless adapter with application
 firmware **2026081801**. The stock firmware still chooses the startup phone.
@@ -10,6 +10,13 @@ trying a switch. A brief USB disconnection is expected. If the tap fails, try th
 phone buttons at `http://192.168.5.1/` from a phone on the adapter's Wi-Fi.
 
 ## Startup recovery (experimental)
+
+v4.3 fixes two startup recovery failures found in v4.2: a stock timeout before
+the head-unit handshake no longer disables the early reconnect, and unrelated
+web/API TCP clients on `192.168.5.1` no longer block the one-time stack restart.
+An attached accessory, a proxy-owned AA phone socket, a stale log cursor or
+unreadable socket state still blocks recovery and logs
+`startup: waiting to recover: <reason>`.
 
 v4.2 addresses starts where Bluetooth connects but the phone never opens the
 Android Auto channel needed for Wi-Fi setup. **In-car validation is pending.**

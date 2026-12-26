@@ -109,4 +109,16 @@ for reason in pc no-hu disabled other-phone carplay active progress slow tcp wif
         [ ! -s commands ] || fail "$reason"
     fi
 done
+# A stock timeout before the head-unit handshake must not block the later
+# fallback from arming its early reconnect.
+begin
+feed 9 16 4
+feed 1 8 6
+grep -q 'startup: car detected; waiting for wireless AA' "$LOG" ||
+    fail timeout-before-car
+[ ! -s commands ] || fail timeout-before-early
+step 8
+[ ! -s commands ] || fail timeout-before-too-early
+step 9
+[ "$(cat commands)" = AU020000000002 ] || fail timeout-before-page
 echo 'PASS: both Bluetooth-only starts, healthy AA, single restart, preserved settings and safety exclusions'

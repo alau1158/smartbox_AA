@@ -1,5 +1,5 @@
 #!/bin/sh
-# smartBox HW601 / 2026081801, v4.2. Started by the gocsdk2 wrapper.
+# smartBox HW601 / 2026081801, v4.3. Started by the gocsdk2 wrapper.
 # Keep stock phone selection. Assist only a stalled Android Auto startup.
 UD=/mnt/UDISK
 LOG=$UD/logs/switcher.log
@@ -9,6 +9,7 @@ GOOD=$UD/boxsettings.good
 BT=$UD/bluetooth/bt_config.conf
 RF=/dev/rf_serial
 RUN=/tmp/switcher3
+PROC=/proc
 WEB=/tmp/boxupdate
 PID=/tmp/switcher.pid
 GADGET=/sys/kernel/config/usb_gadget/g1
@@ -130,6 +131,7 @@ start_stack() {
 # follows a handoff or an Android Auto negotiation already in progress.
 startup_init() {
     boot_target= boot_hu= boot_fallback= boot_on= boot_due= boot_link= boot_page= boot_timeout=
+    startup_wait=
     [ "$STARTUP" = 1 ] && [ "$(ini_val LastType)" = 2 ] || return 0
     local saved
     saved=$(ini_val LastAADevAddr)
@@ -151,7 +153,7 @@ startup_event() {
                 log "startup: car detected; waiting for wireless AA"
             fi ;;
         on) boot_on=1 ;;
-        usb_timeout) boot_timeout=1; boot_due=0; boot_page= boot_link= ;;
+        usb_timeout) boot_timeout=1; boot_due=; boot_page= boot_link= ;;
         soft_reset|bt_down) boot_link= boot_page= ;;
         page|ib|bt)
             if [ "$2" != "$boot_target" ]; then boot_target=; return 0; fi
@@ -171,25 +173,67 @@ startup_event() {
         reset|carplay|disable|off) boot_target= ;;
     esac
 }
+proxy_busy() {
+    # Only established sockets held by the proxy count as an AA session.
+    # Web/API clients on 192.168.5.1 belong to other daemons.
+    local link ino sockets= busy
+    [ -d "$PROC/$1/fd" ] || return 2
+    for link in "$PROC/$1"/fd/*; do
+        link=$(readlink "$link") || continue
+        case "$link" in
+            socket:\[*\])
+                ino=${link#socket:[}
+                ino=${ino%]}
+                case "$ino" in ''|*[!0-9]*) continue ;; esac
+                sockets="$sockets $ino" ;;
+        esac
+    done
+    [ -n "$sockets" ] || return 1
+    busy=$(awk -v sockets="$sockets" '
+        BEGIN { n=split(sockets, a, " "); for (i=1; i<=n; i++) held[a[i]]=1 }
+        $4=="01" && $2 ~ /^0105A8C0:/ && ($10 in held) {busy=1}
+        END {print busy+0}' "$PROC/net/tcp" 2>/dev/null) || return 2
+    case "$busy" in
+        0) return 1 ;;
+        1) return 0 ;;
+        *) return 2 ;;
+    esac
+}
 startup_idle() {
     # Fail closed on a stale/partial log, another proxy, an attached
-    # accessory or a live Wi-Fi client. Never stop a projecting session.
+    # accessory or a live AA phone socket. Never stop a projecting session.
     local proxy
+    idle_reason=
     proxy=$(pidof CPAAProxyEx)
-    case "$proxy" in ''|*[!0-9]*) return 1 ;; esac
-    case "$info" in /proc/"$proxy"/fdinfo/*) ;; *) return 1 ;; esac
-    [ "$(readlink /proc/$proxy/fd/${info##*/})" = "$APP" ] &&
-        [ ! -L "$GADGET/configs/c.1/accessory.usb0" ] &&
-        awk '$4=="01" && $2 ~ /^0105A8C0:/ {busy=1} END {exit busy+0}' /proc/net/tcp &&
-        writer_pos && [ "$pos" = "$bytes" ]
+    case "$proxy" in ''|*[!0-9]*) idle_reason="proxy unavailable"; return 1 ;; esac
+    case "$info" in "$PROC/$proxy"/fdinfo/*) ;; *) idle_reason="stale proxy log"; return 1 ;; esac
+    if [ "$(readlink "$PROC/$proxy/fd/${info##*/}")" != "$APP" ]; then
+        idle_reason="proxy log changed"; return 1
+    fi
+    if [ -L "$GADGET/configs/c.1/accessory.usb0" ]; then
+        idle_reason="USB accessory attached"; return 1
+    fi
+    proxy_busy "$proxy"
+    case $? in
+        0) idle_reason="AA phone socket active"; return 1 ;;
+        1) ;;
+        *) idle_reason="socket check unavailable"; return 1 ;;
+    esac
+    if ! writer_pos; then
+        idle_reason="proxy log unavailable"; return 1
+    fi
+    if [ "$pos" != "$bytes" ]; then
+        idle_reason="log follower behind"; return 1
+    fi
+    return 0
 }
 startup_tick() {
     [ -n "$boot_target" ] || return 0
     if [ "$STARTUP" != 1 ] || [ "$t" -gt 90 ] || [ -n "$active$expected$pending$tcp$starting$late$fast" ]; then
-        boot_target=
+        boot_target= startup_wait=
         return 0
     fi
-    [ "$boot_fallback" = 1 ] && [ "$boot_on" = 1 ] && [ "$usb" = 0 ] || return 0
+    [ "$boot_fallback" = 1 ] && [ "$boot_on" = 1 ] && [ "$usb" = 0 ] || { startup_wait=; return 0; }
     local action
     if [ "${boot_due:-0}" -gt 0 ] && [ "$t" -ge "$boot_due" ] && [ "$t" -le "$((boot_due + 3))" ]; then
         action=page
@@ -197,15 +241,23 @@ startup_tick() {
          [ "$t" -ge "$((boot_link + 8))" ] && [ ! -d "$RUN/startup-restarted" ]; then
         action=restart
     else
+        startup_wait=
         return 0
     fi
     candidates
     if [ "$(ini_val LastType)" != 2 ] || [ "$(ini_val LastAADevAddr)" != "$boot_target" ] ||
        ! listed "$boot_target" "$RUN/phones"; then
-        boot_target=
+        boot_target= startup_wait=
         return 0
     fi
-    startup_idle || return 0
+    if ! startup_idle; then
+        if [ "$startup_wait" != "$idle_reason" ]; then
+            log "startup: waiting to recover: $idle_reason"
+            startup_wait=$idle_reason
+        fi
+        return 0
+    fi
+    startup_wait=
     if [ "$action" = page ]; then
         boot_due=0
         if send_bt "AU$boot_target"; then log "startup: early reconnect sent"
@@ -284,10 +336,10 @@ live_phone() {
     case "$client_fd" in ''|*[!0-9]*) return 1 ;; esac
     proxy=$(pidof CPAAProxyEx)
     case "$proxy" in ''|*[!0-9]*) return 1 ;; esac
-    case "$info" in /proc/"$proxy"/fdinfo/*) ;; *) return 1 ;; esac
-    [ "$(readlink /proc/$proxy/fd/${info##*/})" = "$APP" ] || return 1
-    socket=$(readlink "/proc/$proxy/fd/$client_fd") || return 1
-    phone_socket "$socket" /proc/net/tcp
+    case "$info" in "$PROC/$proxy"/fdinfo/*) ;; *) return 1 ;; esac
+    [ "$(readlink "$PROC/$proxy/fd/${info##*/}")" = "$APP" ] || return 1
+    socket=$(readlink "$PROC/$proxy/fd/$client_fd") || return 1
+    phone_socket "$socket" "$PROC/net/tcp"
 }
 try_session() {
     [ "$SESSION" = 1 ] && [ -z "$fast_failed" ] && [ "$1" = bt ] || return 1
@@ -551,9 +603,9 @@ writer_pos() {
     if [ -z "$info" ] || [ ! -r "$info" ]; then
         info=
         for pid in $(pidof CPAAProxyEx); do
-            for fd in /proc/"$pid"/fd/3 /proc/"$pid"/fd/*; do
+            for fd in "$PROC/$pid/fd/3" "$PROC/$pid/fd/"*; do
                 [ "$(readlink "$fd")" = "$APP" ] || continue
-                info=/proc/$pid/fdinfo/${fd##*/}
+                info=$PROC/$pid/fdinfo/${fd##*/}
                 break 2
             done
         done
@@ -643,7 +695,7 @@ main() {
     save_ini || [ -s "$GOOD" ] || exit 1
     candidates
     startup_init
-    log "switcher v4.2 pid=$$ writer=$info offset=$bytes guard=$GUARD cooldown=$COOL session=$SESSION startup=$STARTUP"
+    log "switcher v4.3 pid=$$ writer=$info offset=$bytes guard=$GUARD cooldown=$COOL session=$SESSION startup=$STARTUP"
     refresh=0
     while :; do
         sleep 1
