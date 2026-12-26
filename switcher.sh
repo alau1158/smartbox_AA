@@ -1,6 +1,6 @@
 #!/bin/sh
-# smartBox HW601 / 2026081801, v4.1. Started by the gocsdk2 wrapper.
-# Leave startup to CPAAProxyEx. It powers BT down after establishing AA.
+# smartBox HW601 / 2026081801, v4.2. Started by the gocsdk2 wrapper.
+# Keep stock phone selection. Assist only a stalled Android Auto startup.
 UD=/mnt/UDISK
 LOG=$UD/logs/switcher.log
 APP=$UD/logs/app.log
@@ -28,6 +28,7 @@ read_conf() {
             switch_window_sec) WINDOW=$val ;;
             max_retries) LIMIT=$val ;;
             session_switch) SESSION=$val ;;
+            startup_recovery) STARTUP=$val ;;
         esac
     done < "$UD/switcher.conf"
 }
@@ -123,6 +124,108 @@ stop_stack() {
 start_stack() {
     # Inherit the stock PATH, LD_LIBRARY_PATH and hardware variables.
     CPAAProxyEx >/dev/null 2>&1 &
+}
+
+# Startup tracking survives the stock 20s timeout/reset cycle, but never
+# follows a handoff or an Android Auto negotiation already in progress.
+startup_init() {
+    boot_target= boot_hu= boot_fallback= boot_on= boot_due= boot_link= boot_page= boot_timeout=
+    [ "$STARTUP" = 1 ] && [ "$(ini_val LastType)" = 2 ] || return 0
+    local saved
+    saved=$(ini_val LastAADevAddr)
+    listed "$saved" "$RUN/phones" && boot_target=$saved
+    return 0
+}
+startup_event() {
+    [ -n "$boot_target" ] || return 0
+    case "$1" in
+        hu) boot_hu=protocol ;;
+        usb) if [ "$boot_hu" = protocol ]; then boot_hu=connected; fi ;;
+        proxy_reset)
+            # The head unit has tried accessory mode and stock is falling
+            # back to direct projection. A PC with ADB never reaches this.
+            if [ "$boot_hu" = connected ]; then boot_fallback=1; fi ;;
+        usb_mode)
+            if [ "$2" = android ] && [ "$boot_fallback" = 1 ] && [ -z "$boot_due" ]; then
+                boot_due=$((t + 3))
+                log "startup: car detected; waiting for wireless AA"
+            fi ;;
+        on) boot_on=1 ;;
+        usb_timeout) boot_timeout=1; boot_due=0; boot_page= boot_link= ;;
+        soft_reset|bt_down) boot_link= boot_page= ;;
+        page|ib|bt)
+            if [ "$2" != "$boot_target" ]; then boot_target=; return 0; fi
+            case "$1" in
+                page) boot_page=1; boot_due=0 ;;
+                ib) boot_due=0 ;;
+                bt)
+                    boot_due=0
+                    if [ -z "$boot_link" ]; then
+                        boot_link=$t
+                        log "startup: saved phone Bluetooth connected"
+                    fi ;;
+            esac ;;
+        sv|address|start|wifi_ok|tcp)
+            log "startup: wireless AA progress ($1); leaving connection to firmware"
+            boot_target= ;;
+        reset|carplay|disable|off) boot_target= ;;
+    esac
+}
+startup_idle() {
+    # Fail closed on a stale/partial log, another proxy, an attached
+    # accessory or a live Wi-Fi client. Never stop a projecting session.
+    local proxy
+    proxy=$(pidof CPAAProxyEx)
+    case "$proxy" in ''|*[!0-9]*) return 1 ;; esac
+    case "$info" in /proc/"$proxy"/fdinfo/*) ;; *) return 1 ;; esac
+    [ "$(readlink /proc/$proxy/fd/${info##*/})" = "$APP" ] &&
+        [ ! -L "$GADGET/configs/c.1/accessory.usb0" ] &&
+        awk '$4=="01" && $2 ~ /^0105A8C0:/ {busy=1} END {exit busy+0}' /proc/net/tcp &&
+        writer_pos && [ "$pos" = "$bytes" ]
+}
+startup_tick() {
+    [ -n "$boot_target" ] || return 0
+    if [ "$STARTUP" != 1 ] || [ "$t" -gt 90 ] || [ -n "$active$expected$pending$tcp$starting$late$fast" ]; then
+        boot_target=
+        return 0
+    fi
+    [ "$boot_fallback" = 1 ] && [ "$boot_on" = 1 ] && [ "$usb" = 0 ] || return 0
+    local action
+    if [ "${boot_due:-0}" -gt 0 ] && [ "$t" -ge "$boot_due" ] && [ "$t" -le "$((boot_due + 3))" ]; then
+        action=page
+    elif [ "$boot_timeout" = 1 ] && [ "$boot_page" = 1 ] && [ -n "$boot_link" ] &&
+         [ "$t" -ge "$((boot_link + 8))" ] && [ ! -d "$RUN/startup-restarted" ]; then
+        action=restart
+    else
+        return 0
+    fi
+    candidates
+    if [ "$(ini_val LastType)" != 2 ] || [ "$(ini_val LastAADevAddr)" != "$boot_target" ] ||
+       ! listed "$boot_target" "$RUN/phones"; then
+        boot_target=
+        return 0
+    fi
+    startup_idle || return 0
+    if [ "$action" = page ]; then
+        boot_due=0
+        if send_bt "AU$boot_target"; then log "startup: early reconnect sent"
+        else log "startup: early reconnect unavailable"; fi
+        return 0
+    fi
+    # Stock has already disconnected/re-paged the same phone, yet no
+    # RFCOMM service opened. Reinitialize once, without set_preference.
+    mkdir "$RUN/startup-restarted" 2>/dev/null || return 0
+    boot_target=
+    log "startup: Bluetooth only after stock retry; restarting stack once"
+    if ! stop_stack; then
+        log "startup: incomplete stop; no further recovery"
+        pidof CPAAProxyEx >/dev/null || start_stack
+        return 0
+    fi
+    clear_session
+    prime
+    start_stack
+    log "startup: stock stack relaunched; preferences untouched"
 }
 set_preference() {
     # Only edit after gocsdk2 exits: it flushes cached state on shutdown.
@@ -256,6 +359,7 @@ handoff() {
     listed "$1" "$RUN/phones" && [ "$1" != "$active" ] && [ -z "$expected" ] || return 0
     previous=${active:-$(ini_val LastAADevAddr)}
     listed "$previous" "$RUN/phones" || return 0
+    boot_target=
     expected=$1 retries=0
     log "switch $previous -> $expected via $2"
     try_session "$2" || restart_for "$expected"
@@ -297,6 +401,7 @@ intent() {
     log "paired request from $pending via $2, active=$active"
 }
 event() {
+    startup_event "$1" "$2"
     # The firmware can time out after Wi-Fi setup and still accept the
     # same phone's TCP connection a second later. Only keep the candidate
     # across that reset, never the previous session or pending switch.
@@ -307,7 +412,7 @@ event() {
             if [ -n "$expected" ]; then log "cancelled switch: CarPlay selected"; fi
             expected= fast=
             clear_session ;;
-        soft_reset)
+        soft_reset|proxy_reset)
             if [ -n "$late" ] && [ "$late_tcp" = 0 ]; then clear_session timeout
             else clear_session; fi ;;
         address) addr=$2; late= ;;
@@ -353,6 +458,7 @@ event() {
     esac
 }
 tick() {
+    startup_tick
     # A new address or RFCOMM alone is not a working AA session.
     if [ "$usb" = 1 ] && [ -n "$tcp" ] && [ "$tcp" != "$active" ]; then
         candidates
@@ -479,7 +585,10 @@ consume() {
     }
     /CPAAProxe .* start!/ {print "reset"}
     /updateConnectionDevAddr type:1/ {print "carplay"}
+    /HU reported protocol version/ {print "hu"}
+    /resetAutoConnection proxyMode/ {print "proxy_reset"; next}
     /stop auto session|resetAutoConnection/ {print "soft_reset"}
+    /blueToothDisconnected|read goc_serial line:IA/ {print "bt_down"}
     /Received WifiStartResponse successed/ {print "wifi_ok"}
     /wait usb connect timeout/ {print "usb_timeout"}
     /getLastConnDevAddr type:2 addr:/ {sub(/^.*addr:/,""); print "last_aa",norm($0)}
@@ -526,14 +635,15 @@ main() {
     fi
     echo $$ > "$PID"
     mkdir -p "$RUN"
-    GUARD=2 COOL=8 ENABLE=1 BUTTON=1 GRACE=3 WINDOW=120 LIMIT=1 SESSION=0
+    GUARD=2 COOL=8 ENABLE=1 BUTTON=1 GRACE=3 WINDOW=120 LIMIT=1 SESSION=0 STARTUP=0
     read_conf
     clear_session
     expected= quiet_until=0
     prime
     save_ini || [ -s "$GOOD" ] || exit 1
     candidates
-    log "switcher v4.1 pid=$$ writer=$info offset=$bytes guard=$GUARD cooldown=$COOL session=$SESSION"
+    startup_init
+    log "switcher v4.2 pid=$$ writer=$info offset=$bytes guard=$GUARD cooldown=$COOL session=$SESSION startup=$STARTUP"
     refresh=0
     while :; do
         sleep 1

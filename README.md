@@ -1,4 +1,4 @@
-# smartBox Android Auto switcher v4.1
+# smartBox Android Auto switcher v4.2
 
 Experimental phone switching for the **HW601** wireless adapter with application
 firmware **2026081801**. The stock firmware still chooses the startup phone.
@@ -8,6 +8,28 @@ previously paired Android phone. Leave Wi-Fi and Bluetooth on both phones enable
 Test only while parked. Wait about 10 seconds after Android Auto appears before
 trying a switch. A brief USB disconnection is expected. If the tap fails, try the
 phone buttons at `http://192.168.5.1/` from a phone on the adapter's Wi-Fi.
+
+## Startup recovery (experimental)
+
+v4.2 addresses starts where Bluetooth connects but the phone never opens the
+Android Auto channel needed for Wi-Fi setup. **In-car validation is pending.**
+The supplied `switcher.conf` enables `startup_recovery=1`. When upgrading
+with an older configuration, add that setting to opt in.
+
+- During the first 90 seconds, the switcher watches for the head unit's USB
+  handshake and the stock proxy's fallback to Android mode. If the firmware
+  hasn't already tried connecting, the switcher requests the last-used
+  bonded Android phone after three seconds.
+- If a stock timeout and retry leave that phone connected only over Bluetooth
+  for eight seconds, the switcher can restart the connection software once
+  per boot. This briefly interrupts Bluetooth and Wi-Fi and preserves the
+  saved phone preference.
+- Recovery stops on Android Auto negotiation, a different phone, CarPlay or
+  a handoff. To disable it, set `startup_recovery=0` and power-cycle.
+
+For a parked cold-start test, allow 75 seconds without tapping or unplugging.
+Check `startup:` entries in `switcher.log` and confirm Android Auto appears
+on the head unit.
 
 ## How it works
 
@@ -22,10 +44,10 @@ phone buttons at `http://192.168.5.1/` from a phone on the adapter's Wi-Fi.
   the active phone's TCP socket and the Android USB accessory. If they match,
   it releases the accessory to let the stock proxy start a new session.
 - In direct mode the proxy can leave USB unbound while waiting for the phone.
-  v4.1 allows 15 seconds after release for the target TCP connection. Once it
+  The switcher allows 15 seconds after release for the target TCP connection. Once it
   arrives the firmware has at least seven seconds to restore USB, up to 22
   seconds total from release. These are deadlines, not measured handoff times.
-- If USB is still unbound three seconds after a new mode selection, v4.1
+- If USB is still unbound three seconds after a new mode selection, the switcher
   can reattach the existing USB configuration once. This requires the target
   phone's live TCP socket, two observations of the unbound controller and
   a matching USB function and device ID. Rebinding alone cannot confirm a
@@ -33,7 +55,7 @@ phone buttons at `http://192.168.5.1/` from a phone on the adapter's Wi-Fi.
 - A timed-out session attempt falls back to a stack restart and disables
   session switching for that boot. The web buttons use the restart path
   directly.
-- The restart path stops the stack before updating phone preferences. It retries
+- The handoff restart path stops the stack before updating phone preferences. It retries
   a wrong phone once and requests the previous phone after a 120-second timeout.
   The switcher requires both phone TCP and car USB before confirming a session.
 

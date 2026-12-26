@@ -1,0 +1,20 @@
+1 HU reported protocol version 1.5
+2 auto usb connected
+3 handAuthResponse status:-24
+4 handleSSLHandshakeError
+5 resetAutoConnection
+6 resetAutoConnection proxyMode, aoaConnState:1
+7 switch usb to android mode
+8 read goc_serial line:IS1 len:3
+9 wait usb connect timeout
+10 resetAutoConnection
+11 resetAutoConnection directMode, aoaConnState:0
+12 write cmd:AT#SH
+13 blueToothDisconnected
+14 stop auto session type:2 reason:0
+15 write cmd:AT#P1
+16 switch usb to android mode
+17 getLastConnDevAddr type:2 addr:020000000002
+18 write cmd:AT#AU020000000002
+19 read goc_serial line:IB020000000002 len:14
+20 Bluetooth connected:Phone B 02:00:00:00:00:02
